@@ -1,10 +1,11 @@
-import { auth } from '@clerk/nextjs/server'
+import { auth, currentUser } from '@clerk/nextjs/server'
 import { prisma } from '@/lib/prisma'
 import { NextRequest } from 'next/server'
 
 export async function POST(req: NextRequest) {
   const { userId } = await auth()
   if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+  const clerkUser = await currentUser()
 
   const body = await req.json()
   const amount = parseFloat(body.amount)
@@ -14,13 +15,19 @@ export async function POST(req: NextRequest) {
   }
 
   const [deposit, user] = await prisma.$transaction([
+    prisma.user.upsert({
+      where: { id: userId },
+      update: { balance: { increment: amount } },
+      create: {
+        id: userId,
+        email: clerkUser?.emailAddresses[0]?.emailAddress ?? '',
+        username: clerkUser?.username ?? clerkUser?.firstName ?? 'Unknown',
+        balance: amount,
+      },
+      select: { balance: true },
+    }),
     prisma.deposit.create({
       data: { userId, amount, note: body.note ?? 'Manual deposit' },
-    }),
-    prisma.user.update({
-      where: { id: userId },
-      data: { balance: { increment: amount } },
-      select: { balance: true },
     }),
   ])
 
